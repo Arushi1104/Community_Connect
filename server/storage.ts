@@ -1,6 +1,6 @@
 import { db } from "./db";
-import { users, complaints, events, polls, votes, type User, type InsertUser, type Complaint, type InsertComplaint, type Event, type InsertEvent, type Poll, type InsertPoll, type Vote, type InsertVote } from "@shared/schema";
-import { eq, desc, and } from "drizzle-orm";
+import { users, complaints, events, polls, votes, posts, comments, likes, type User, type InsertUser, type Complaint, type InsertComplaint, type Event, type InsertEvent, type Poll, type InsertPoll, type Vote, type InsertVote, type Post, type InsertPost, type Comment, type InsertComment, type Like } from "@shared/schema";
+import { eq, desc, and, gt, sql, count } from "drizzle-orm";
 
 export interface IStorage {
   // Users
@@ -16,7 +16,10 @@ export interface IStorage {
 
   // Events
   getEvents(): Promise<Event[]>;
+  getUpcomingEvents(limit?: number): Promise<Event[]>;
   createEvent(event: InsertEvent & { createdBy: number }): Promise<Event>;
+  deleteEvent(id: number): Promise<void>;
+  cleanupExpiredEvents(): Promise<void>;
 
   // Polls
   getPolls(): Promise<(Poll & { votes: Vote[] })[]>;
@@ -27,6 +30,18 @@ export interface IStorage {
   getVotes(pollId: number): Promise<Vote[]>;
   hasUserVoted(pollId: number, userId: number): Promise<boolean>;
   createVote(vote: InsertVote & { userId: number }): Promise<Vote>;
+
+  // Posts
+  getPosts(): Promise<(Post & { user: User; comments: (Comment & { user: User })[]; likes: Like[] })[]>;
+  createPost(post: InsertPost & { userId: number }): Promise<Post>;
+  updatePost(id: number, content: string, userId: number): Promise<Post | undefined>;
+  deletePost(id: number, userId: number): Promise<void>;
+  
+  // Comments
+  createComment(comment: InsertComment & { userId: number }): Promise<Comment>;
+  
+  // Likes
+  toggleLike(postId: number, userId: number): Promise<void>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -67,11 +82,6 @@ export class DatabaseStorage implements IStorage {
     if (filters?.status) {
       query.where(eq(complaints.status, filters.status));
     }
-    // Note: Drizzle's query builder is immutable, so we'd need to reconstruct or use a different pattern for multiple dynamic filters efficiently if sticking strictly to types, 
-    // but for simple cases, we can chain or use dynamic where.
-    // Let's keep it simple for now. Filtering by category effectively needs dynamic composition.
-    // For this implementation, I will return all and filter in memory if complex combination needed, or just status for now as it's the primary filter.
-    // Actually, let's just do status filtering in DB.
     
     const results = await query;
     return results.map(r => ({
@@ -103,9 +113,26 @@ export class DatabaseStorage implements IStorage {
     return db.select().from(events).orderBy(desc(events.date));
   }
 
+  async getUpcomingEvents(limit: number = 2): Promise<Event[]> {
+    // Show events that haven't happened yet
+    return db.select().from(events)
+      .where(gt(events.date, new Date()))
+      .orderBy(events.date)
+      .limit(limit);
+  }
+
   async createEvent(event: InsertEvent & { createdBy: number }): Promise<Event> {
     const [newEvent] = await db.insert(events).values(event).returning();
     return newEvent;
+  }
+
+  async deleteEvent(id: number): Promise<void> {
+    await db.delete(events).where(eq(events.id, id));
+  }
+
+  async cleanupExpiredEvents(): Promise<void> {
+    const twelveHoursAgo = new Date(Date.now() - 12 * 60 * 60 * 1000);
+    await db.delete(events).where(sql`${events.date} < ${twelveHoursAgo}`);
   }
 
   // Polls
@@ -142,6 +169,75 @@ export class DatabaseStorage implements IStorage {
   async createVote(vote: InsertVote & { userId: number }): Promise<Vote> {
     const [newVote] = await db.insert(votes).values(vote).returning();
     return newVote;
+  }
+
+  // Posts
+  async getPosts(): Promise<(Post & { user: User; comments: (Comment & { user: User })[]; likes: Like[] })[]> {
+    const allPosts = await db.select({
+      id: posts.id,
+      content: posts.content,
+      userId: posts.userId,
+      createdAt: posts.createdAt,
+      user: users
+    })
+    .from(posts)
+    .innerJoin(users, eq(posts.userId, users.id))
+    .orderBy(desc(posts.createdAt));
+
+    const allComments = await db.select({
+      id: comments.id,
+      postId: comments.postId,
+      userId: comments.userId,
+      content: comments.content,
+      createdAt: comments.createdAt,
+      user: users
+    })
+    .from(comments)
+    .innerJoin(users, eq(comments.userId, users.id));
+
+    const allLikes = await db.select().from(likes);
+
+    return allPosts.map(post => ({
+      ...post,
+      comments: allComments.filter(c => c.postId === post.id),
+      likes: allLikes.filter(l => l.postId === post.id)
+    }));
+  }
+
+  async createPost(post: InsertPost & { userId: number }): Promise<Post> {
+    const [newPost] = await db.insert(posts).values(post).returning();
+    return newPost;
+  }
+
+  async updatePost(id: number, content: string, userId: number): Promise<Post | undefined> {
+    const [updated] = await db.update(posts)
+      .set({ content })
+      .where(and(eq(posts.id, id), eq(posts.userId, userId)))
+      .returning();
+    return updated;
+  }
+
+  async deletePost(id: number, userId: number): Promise<void> {
+    // Delete likes and comments first
+    await db.delete(likes).where(eq(likes.postId, id));
+    await db.delete(comments).where(eq(comments.postId, id));
+    await db.delete(posts).where(and(eq(posts.id, id), eq(posts.userId, userId)));
+  }
+
+  // Comments
+  async createComment(comment: InsertComment & { userId: number }): Promise<Comment> {
+    const [newComment] = await db.insert(comments).values(comment).returning();
+    return newComment;
+  }
+
+  // Likes
+  async toggleLike(postId: number, userId: number): Promise<void> {
+    const [existing] = await db.select().from(likes).where(and(eq(likes.postId, postId), eq(likes.userId, userId)));
+    if (existing) {
+      await db.delete(likes).where(eq(likes.id, existing.id));
+    } else {
+      await db.insert(likes).values({ postId, userId });
+    }
   }
 }
 

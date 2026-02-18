@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { insertUserSchema, insertComplaintSchema, insertEventSchema, insertPollSchema, insertVoteSchema, users, complaints, events, polls, votes } from "./schema";
+import { insertUserSchema, insertComplaintSchema, insertEventSchema, insertPollSchema, insertVoteSchema, insertPostSchema, insertCommentSchema, users, complaints, events, polls, votes, posts, comments, likes } from "./schema";
 
 export const errorSchemas = {
   validation: z.object({
@@ -94,6 +94,13 @@ export const api = {
         200: z.array(z.custom<typeof events.$inferSelect>()),
       },
     },
+    upcoming: {
+      method: "GET",
+      path: "/api/events/upcoming",
+      responses: {
+        200: z.array(z.custom<typeof events.$inferSelect>()),
+      },
+    },
     create: {
       method: "POST",
       path: "/api/events",
@@ -102,6 +109,15 @@ export const api = {
         201: z.custom<typeof events.$inferSelect>(),
         400: errorSchemas.validation,
         401: errorSchemas.unauthorized,
+      },
+    },
+    delete: {
+      method: "DELETE",
+      path: "/api/events/:id",
+      responses: {
+        204: z.null(),
+        401: errorSchemas.unauthorized,
+        403: z.object({ message: z.string() }),
       },
     },
   },
@@ -129,8 +145,61 @@ export const api = {
       input: z.object({ optionIndex: z.number() }),
       responses: {
         201: z.custom<typeof votes.$inferSelect>(),
-        400: errorSchemas.validation, // Already voted or invalid option
+        400: errorSchemas.validation,
         404: errorSchemas.notFound,
+        401: errorSchemas.unauthorized,
+      },
+    },
+  },
+  posts: {
+    list: {
+      method: "GET",
+      path: "/api/posts",
+      responses: {
+        200: z.array(z.custom<any>()), // Type inferred manually in implementation
+      },
+    },
+    create: {
+      method: "POST",
+      path: "/api/posts",
+      input: insertPostSchema,
+      responses: {
+        201: z.custom<typeof posts.$inferSelect>(),
+        400: errorSchemas.validation,
+        401: errorSchemas.unauthorized,
+      },
+    },
+    update: {
+      method: "PUT",
+      path: "/api/posts/:id",
+      input: insertPostSchema,
+      responses: {
+        200: z.custom<typeof posts.$inferSelect>(),
+        401: errorSchemas.unauthorized,
+      },
+    },
+    delete: {
+      method: "DELETE",
+      path: "/api/posts/:id",
+      responses: {
+        204: z.null(),
+        401: errorSchemas.unauthorized,
+      },
+    },
+    like: {
+      method: "POST",
+      path: "/api/posts/:id/like",
+      responses: {
+        200: z.object({ message: z.string() }),
+        401: errorSchemas.unauthorized,
+      },
+    },
+    comment: {
+      method: "POST",
+      path: "/api/posts/:id/comment",
+      input: insertCommentSchema,
+      responses: {
+        201: z.custom<typeof comments.$inferSelect>(),
         401: errorSchemas.unauthorized,
       },
     },

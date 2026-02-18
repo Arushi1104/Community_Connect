@@ -21,7 +21,7 @@ export const complaints = pgTable("complaints", {
   category: text("category").notNull(), // garbage, water, electricity, security, other
   location: jsonb("location").$type<{ lat: number; lng: number }>().notNull(),
   status: text("status").notNull().default("pending"), // pending, in_progress, resolved
-  userId: integer("user_id").notNull(), // Foreign key (handled in app logic or DB)
+  userId: integer("user_id").notNull(),
   images: jsonb("images").$type<string[]>().default([]),
   createdAt: timestamp("created_at").defaultNow(),
 });
@@ -53,12 +53,37 @@ export const votes = pgTable("votes", {
   createdAt: timestamp("created_at").defaultNow(),
 });
 
+// Community Posting Tables
+export const posts = pgTable("posts", {
+  id: serial("id").primaryKey(),
+  content: text("content").notNull(),
+  userId: integer("user_id").notNull(),
+  createdAt: timestamp("created_at").defaultNow(),
+});
+
+export const comments = pgTable("comments", {
+  id: serial("id").primaryKey(),
+  postId: integer("post_id").notNull(),
+  userId: integer("user_id").notNull(),
+  content: text("content").notNull(),
+  createdAt: timestamp("created_at").defaultNow(),
+});
+
+export const likes = pgTable("likes", {
+  id: serial("id").primaryKey(),
+  postId: integer("post_id").notNull(),
+  userId: integer("user_id").notNull(),
+  createdAt: timestamp("created_at").defaultNow(),
+});
+
 // Schemas
 export const insertUserSchema = createInsertSchema(users).omit({ id: true, createdAt: true, isVerified: true });
 export const insertComplaintSchema = createInsertSchema(complaints).omit({ id: true, createdAt: true, userId: true, status: true });
 export const insertEventSchema = createInsertSchema(events).omit({ id: true, createdAt: true, createdBy: true });
 export const insertPollSchema = createInsertSchema(polls).omit({ id: true, createdAt: true, createdBy: true });
 export const insertVoteSchema = createInsertSchema(votes).omit({ id: true, createdAt: true });
+export const insertPostSchema = createInsertSchema(posts).omit({ id: true, createdAt: true, userId: true });
+export const insertCommentSchema = createInsertSchema(comments).omit({ id: true, createdAt: true, userId: true });
 
 // Types
 export type User = typeof users.$inferSelect;
@@ -71,6 +96,11 @@ export type Poll = typeof polls.$inferSelect;
 export type InsertPoll = z.infer<typeof insertPollSchema>;
 export type Vote = typeof votes.$inferSelect;
 export type InsertVote = z.infer<typeof insertVoteSchema>;
+export type Post = typeof posts.$inferSelect;
+export type InsertPost = z.infer<typeof insertPostSchema>;
+export type Comment = typeof comments.$inferSelect;
+export type InsertComment = z.infer<typeof insertCommentSchema>;
+export type Like = typeof likes.$inferSelect;
 
 // API Types
 export type LoginRequest = { houseNumber: string; password: string };
